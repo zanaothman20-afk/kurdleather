@@ -1,0 +1,219 @@
+// KurdLeather database schema (PostgreSQL)
+// Money is stored as integer IQD (Iraqi Dinar has no practical fractional unit).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum OrderStatus {
+  PACKING // new, verified by OTP, waiting for barcode pick & pack
+  SHIPPED // handed to courier
+  DELIVERED // delivered & cash collected
+  CANCELLED
+  RETURNED
+}
+
+enum StockReason {
+  PURCHASE
+  SALE
+  ADJUSTMENT
+  CANCEL
+  RETURN
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(STAFF)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+}
+
+model Category {
+  id       String    @id @default(cuid())
+  slug     String    @unique
+  name     String
+  nameAr   String?
+  nameEn   String?
+  sort     Int       @default(0)
+  products Product[]
+}
+
+model Product {
+  id              String         @id @default(cuid())
+  slug            String         @unique
+  name            String
+  nameAr          String?
+  nameEn          String?
+  brand           String
+  categoryId      String
+  category        Category       @relation(fields: [categoryId], references: [id])
+  material        String // natural | nubuck | vegan
+  materialLabel   String
+  materialLabelAr String?
+  materialLabelEn String?
+  description     String
+  descriptionAr   String?
+  descriptionEn   String?
+  careTips        String         @default("")
+  careTipsAr      String?
+  careTipsEn      String?
+  dimensions      String         @default("")
+  dimensionsAr    String?
+  dimensionsEn    String?
+  warranty        String         @default("")
+  warrantyAr      String?
+  warrantyEn      String?
+  price           Int
+  compareAtPrice  Int? // old price, shown struck-through when > price
+  avgCost         Int            @default(0) // weighted average unit cost
+  videoUrl        String?
+  isActive        Boolean        @default(true)
+  images          ProductImage[]
+  variants        Variant[]
+  bills           PurchaseBill[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([categoryId, isActive])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  sort      Int     @default(0)
+}
+
+/// One sellable unit = product × colour × size. Stock & barcode live here so
+/// the warehouse scan can verify colour AND size, not just the product.
+model Variant {
+  id         String          @id @default(cuid())
+  productId  String
+  product    Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  colorName  String
+  colorHex   String
+  size       String
+  barcode    String          @unique
+  stock      Int             @default(0)
+  orderItems OrderItem[]
+  movements  StockMovement[]
+  bills      PurchaseBill[]
+
+  @@unique([productId, colorName, size])
+}
+
+model City {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  nameAr      String?
+  nameEn      String?
+  deliveryFee Int
+  sort        Int     @default(0)
+  active      Boolean @default(true)
+}
+
+model Courier {
+  id     String  @id @default(cuid())
+  name   String  @unique
+  active Boolean @default(true)
+  orders Order[]
+}
+
+model Order {
+  id           String      @id @default(cuid())
+  code         String      @unique // public reference e.g. KL-7F3K9Q
+  customerName String
+  phone        String // normalised +9647XXXXXXXXX
+  city         String
+  address      String
+  note         String?
+  gender       String? // optional, for marketing stats only
+  source       String? // Instagram | TikTok | Facebook | WhatsApp | Other
+  subtotal     Int
+  deliveryFee  Int
+  total        Int
+  status       OrderStatus @default(PACKING)
+  courierId    String?
+  courier      Courier?    @relation(fields: [courierId], references: [id])
+  trackingNo   String?
+  items        OrderItem[]
+  createdAt    DateTime    @default(now())
+  shippedAt    DateTime?
+  deliveredAt  DateTime?
+  cancelledAt  DateTime?
+
+  @@index([status, createdAt])
+  @@index([phone])
+}
+
+model OrderItem {
+  id          String  @id @default(cuid())
+  orderId     String
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId   String
+  variant     Variant @relation(fields: [variantId], references: [id])
+  productName String
+  colorName   String
+  size        String
+  barcode     String
+  unitPrice   Int
+  unitCost    Int // snapshot of avgCost at sale time → real profit reports
+  qty         Int
+  scannedQty  Int     @default(0)
+}
+
+model PurchaseBill {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id])
+  variantId     String
+  variant       Variant  @relation(fields: [variantId], references: [id])
+  supplier      String?
+  qty           Int
+  purchaseTotal Int
+  shippingTotal Int
+  unitCost      Int // (purchase + shipping) / qty for this batch
+  createdAt     DateTime @default(now())
+}
+
+/// Immutable audit log of every stock change.
+model StockMovement {
+  id        String      @id @default(cuid())
+  variantId String
+  variant   Variant     @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  delta     Int
+  reason    StockReason
+  ref       String? // order code / bill code
+  note      String?
+  userEmail String?
+  createdAt DateTime    @default(now())
+
+  @@index([variantId, createdAt])
+}
+
+model OtpCode {
+  id         String    @id @default(cuid())
+  phone      String
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}

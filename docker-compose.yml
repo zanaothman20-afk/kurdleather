@@ -1,0 +1,40 @@
+# Local development & simple single-server production.
+# Dev:   docker compose up -d db            (only Postgres; run `npm run dev` on host)
+# Prod:  docker compose --profile prod up -d --build
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kurdleather
+      POSTGRES_PASSWORD: kurdleather
+      POSTGRES_DB: kurdleather
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kurdleather"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    profiles: ["prod"]
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://kurdleather:kurdleather@db:5432/kurdleather?schema=public
+      UPLOAD_DIR: /data/uploads
+    ports:
+      - "3000:3000"
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  uploads:
