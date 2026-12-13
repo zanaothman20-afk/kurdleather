@@ -22,8 +22,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const dir = isRtl(locale) ? "rtl" : "ltr";
 
   return (
-    <html lang={locale} dir={dir} className={vazirmatn.variable}>
-      <body className="font-sans text-leather-950 antialiased selection:bg-leather-700 selection:text-white">
+    <html lang={locale} dir={dir} className={vazirmatn.variable} suppressHydrationWarning>
+      <body className="font-sans text-leather-950 antialiased selection:bg-leather-700 selection:text-white" suppressHydrationWarning>
         {children}
         <Toaster position="top-center" dir={dir} richColors toastOptions={{ style: { fontFamily: "var(--font-vazirmatn)" } }} />
       </body>
